@@ -40,11 +40,12 @@ def save_memory(conn, user_key: str, new_turns: list) -> None:
     conn.commit()
 
 
-def build_memory_system_message(turns: list):
+def build_memory_instructions(turns: list):
+    """Memory text appended to the agent's V3 `instructions`, or None for a new user."""
     if not turns:
         return None
     lines = "\n".join(f"- {t['role']}: {t['content']}" for t in turns)
-    return {"role": "system", "content": (
+    return (
         "You are talking to a RETURNING user. Here is what you remember from past "
         "conversations with them — use it naturally; do not read it back verbatim:\n" + lines
-    )}
+    )

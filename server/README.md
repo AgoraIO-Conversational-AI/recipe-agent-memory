@@ -8,19 +8,22 @@ Next.js `/api/*` rewrite proxy (port 8000).
 
 Runs a warm conversational assistant using only Agora-managed vendors — **zero-key**:
 
-**Pipeline:** `DeepgramSTT(nova-3, en)` → `OpenAI` (assistant with memory context via `system_messages`) → `MiniMaxTTS(English_captivating_female1)`
+**Pipeline:** `DeepgramSTT(nova-3, en)` → `OpenAI` (assistant with memory context via the agent `instructions`) → `MiniMaxTTS(English_captivating_female1)`
+
+It uses `agora-agents==3.0.0b1` (V3 Platform API).
 
 The `OpenAI` vendor is Agora-managed (keyless by default). There is **no
 separate `llm/` service** in this recipe.
 
 On each `/startAgent` call the server:
 1. Loads prior conversation turns from SQLite for the supplied `userKey` handle.
-2. Builds `system_messages` that include a base prompt and, when prior turns
-   exist, a recalled-memory block.
-3. Passes those `system_messages` to the `OpenAI(...)` vendor.
+2. Builds the agent `instructions`: a base prompt and, when prior turns exist,
+   a recalled-memory block from `memory.build_memory_instructions(turns)`.
+3. Passes those `instructions` to the `Agent(...)`.
 
 On each `/stopAgent` call the server:
-1. Calls `await session.get_history()` **before** `session.stop()`.
+1. Calls `await session.history()` (V3 `GET /sessions/{id}/history`) **before**
+   `session.stop()` and reads the turns from the returned dict's `items`.
 2. Persists the captured turns to SQLite via `memory.save_memory()`.
 
 ## Run
@@ -66,6 +69,12 @@ Optional:
 - `GET /get_config` — token + channel/UID config
 - `POST /startAgent` — start an agent session (`userKey` optional, triggers memory recall)
 - `POST /stopAgent` — stop an agent session and persist conversation memory
+
+`/get_config` returns a one-hour RTC + RTM client token (it cannot call the
+Conversational AI REST API). `/get_config` and `/startAgent` return `400` for a
+channel name over 64 UTF-8 bytes or a UID above 2147483647 (V3 limits).
+`/startAgent` still accepts a legacy `parameters.output_audio_codec` field and
+ignores it.
 
 The repo-root `bun run verify:local:fastapi` exercises these routes through the
 Next proxy using a fake agent (`scripts/run_fake_server.py`), so no live Agora

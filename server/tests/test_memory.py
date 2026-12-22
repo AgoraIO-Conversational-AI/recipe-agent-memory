@@ -11,7 +11,7 @@ def fresh():
 def test_empty_returns_no_turns_and_no_system_message():
     conn, _ = fresh()
     assert memory.get_memory(conn, "alice") == []
-    assert memory.build_memory_system_message([]) is None
+    assert memory.build_memory_instructions([]) is None
 
 
 def test_save_then_recall_roundtrip_across_connections():
@@ -41,7 +41,7 @@ def test_save_accumulates_and_caps_to_max():
     assert turns[-1]["content"] == f"fact {memory.MAX_TURNS + 9}"
 
 
-def test_build_system_message_contains_remembered_content():
-    msg = memory.build_memory_system_message([{"role": "user", "content": "allergic to peanuts"}])
-    assert msg["role"] == "system"
-    assert "peanuts" in msg["content"]
+def test_build_instructions_contains_remembered_content():
+    text = memory.build_memory_instructions([{"role": "user", "content": "allergic to peanuts"}])
+    assert isinstance(text, str)
+    assert "peanuts" in text
