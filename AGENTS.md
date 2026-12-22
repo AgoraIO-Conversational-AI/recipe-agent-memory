@@ -7,26 +7,27 @@ For coding agents working in `recipe-agent-memory`. This repository is the
 
 - **`server/`** — Python FastAPI agent backend (:8000). Owns Agora token
   generation, agent session lifecycle, and the per-user SQLite memory store.
-  Uses the managed `OpenAI` vendor (Agora-managed, keyless). SDK: `agora-agents>=2.3.0`
-  (`import agora_agent`).
+  Uses the managed `OpenAI` vendor (Agora-managed, keyless). SDK: `agora-agents==3.0.0b1`
+  (`import agora_agent`), which calls the V3 Platform API (`https://agents.api.agora.io`).
 - **`web/`** — Next.js 16 / React 19 / TypeScript frontend (:3000).
 - Auth: Token007 from `AGORA_APP_ID` + `AGORA_APP_CERTIFICATE`.
 - No `llm/` service — OpenAI is Agora-managed (zero-key by default).
 
 ## Pipeline
 
-`DeepgramSTT(nova-3, en)` → `OpenAI` (warm assistant + memory context via `system_messages`) → `MiniMaxTTS(English_captivating_female1)`
+`DeepgramSTT(nova-3, en)` → `OpenAI` (warm assistant + memory context via the agent `instructions`) → `MiniMaxTTS(English_captivating_female1)`
 
 ## Memory flow
 
 1. Pre-call: user enters an optional name handle in the web UI (`userKey`).
 2. `/startAgent` receives `userKey`; server opens the SQLite store, loads prior
-   turns for that handle, builds a `system_messages` list and passes it to
-   `OpenAI(...)`.
+   turns for that handle, appends `memory.build_memory_instructions(turns)` to
+   the base prompt and passes the result as the agent's `instructions`.
 3. Conversation proceeds; turns accumulate in Agora's session.
 4. `/stopAgent` is called from the browser. The server calls
-   `await session.get_history()` **before** `session.stop()` (the only window
-   where history is available), serialises the turns, and calls `save_memory()`.
+   `await session.history()` (V3 `GET /sessions/{id}/history`) **before**
+   `session.stop()` (the only window where history is available), reads the
+   returned dict's `items` (each `{role, content, ...}`), and calls `save_memory()`.
 5. Next session with the same handle: prior turns are re-injected.
 
 **Limitation:** if the session times out due to idle timeout (30 s of silence),
@@ -68,7 +69,9 @@ End conversations via the end-call button to ensure memory is saved.
 - `OPENAI_API_KEY` is optional: Agora manages the OpenAI key by default (keyless).
 - `memory.py` must stay free of `agora_agent` imports so it can be unit-tested
   without the SDK installed.
-- Always capture `get_history()` **before** `session.stop()`.
+- Always capture `await session.history()` **before** `session.stop()`.
+- History is a dict: read `history["items"]`, not `.contents` (and not `.items`,
+  which is the dict method).
 
 ## Anti-patterns
 

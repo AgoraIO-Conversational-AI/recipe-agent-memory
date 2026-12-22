@@ -16,8 +16,8 @@ Next.js  (rewrites /api/* → AGENT_BACKEND_URL)
   ▼
 Agent backend (server/, :8000)
   │  1. loads prior turns from SQLite for userKey
-  │  2. builds system_messages = [base_prompt, memory_context]
-  │  3. starts session: OpenAI(model=OPENAI_MODEL, system_messages=...)
+  │  2. builds instructions = base_prompt + build_memory_instructions(turns)
+  │  3. starts session: Agent(instructions=...), OpenAI(model=OPENAI_MODEL)
   ▼
 Agora ConvoAI Cloud
   │  user speech → Deepgram STT (managed, nova-3, en)
@@ -29,7 +29,8 @@ User hears warm, context-aware response; RTM transcript + metrics → web UI
 POST /api/stopAgent { agentId }
   ▼
 Agent backend
-  │  await session.get_history()   ← must happen BEFORE session.stop()
+  │  await session.history()       ← must happen BEFORE session.stop()
+  │  turns = history["items"]  (each {role, content, ...})
   │  memory.save_memory(conn, userKey, turns)
   │  await session.stop()
 ```
@@ -55,16 +56,17 @@ This means:
 | `get_db(path)` | Open (or create) the SQLite connection and ensure the schema exists. |
 | `get_memory(conn, user_key)` | Return stored turns for a handle, or `[]`. |
 | `save_memory(conn, user_key, new_turns)` | Merge new turns, cap to `MAX_TURNS`, persist. |
-| `build_memory_system_message(turns)` | Build a `{"role":"system","content":...}` dict from turns, or `None` if empty. |
+| `build_memory_instructions(turns)` | Build the recalled-memory text appended to the agent `instructions`, or `None` if empty. |
 
 The module is unit-tested independently of the Agora SDK (`server/tests/test_memory.py`).
 
-## get_history capture window
+## History capture window
 
-`session.get_history()` only works **while the agent session is running**.
-`agent.stop()` therefore:
+`await session.history()` (V3 `GET /sessions/{id}/history`) only works **while
+the agent session is running**. It returns a dict whose `items` list holds the
+turns, each `{role, content, ...}`. `agent.stop()` therefore:
 1. Pops the session and user_key from the in-memory maps.
-2. Calls `get_history()`.
+2. Calls `await session.history()` and converts `items` into turns.
 3. Persists the turns via `save_memory()`.
 4. Calls `session.stop()`.
 
